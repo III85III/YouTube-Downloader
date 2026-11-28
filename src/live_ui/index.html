@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>YouTube Downloader</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="titlebar">
+      <div class="brand pywebview-drag-region">
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
+        <div class="brand-copy"><strong>STUDIO DOWNLOADER</strong><small>Videos & saved livestreams</small></div>
+      </div>
+      <div class="header-right">
+        <div class="engine-pill" id="engine-pill"><i></i><span id="engine-text">Checking engine</span></div>
+        <button class="profile-pill no-drag" id="profile-button" type="button" aria-label="Edit profile">
+          <span class="profile-caption"><small>PROFILE</small><strong id="profile-name">parsa</strong></span>
+          <img id="profile-avatar" src="assets/avatar.png" alt="Profile avatar">
+        </button>
+        <div class="window-controls no-drag" aria-label="Window controls">
+          <button id="minimize-button" type="button" aria-label="Minimize">−</button>
+          <button id="maximize-button" type="button" aria-label="Maximize">□</button>
+          <button id="close-button" type="button" aria-label="Close">×</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace">
+      <section class="hero" aria-label="Welcome">
+        <div class="hero-copy">
+          <span class="hero-kicker">YOUR PERSONAL MEDIA STUDIO</span>
+          <h1>Catch it. <em>Keep it.</em></h1>
+          <p>A beautiful place to save YouTube videos and archived live streams.</p>
+        </div>
+        <div class="illusion-frame" aria-hidden="true">
+          <canvas id="illusion-canvas"></canvas>
+          <span class="illusion-caption">LIVE SIGNAL <b id="signal-value">IDLE</b></span>
+        </div>
+      </section>
+
+      <form class="input-card" id="download-form" novalidate>
+        <div class="field-heading">
+          <label for="url-input">VIDEO OR LIVESTREAM URL</label>
+          <button class="text-action" id="paste-button" type="button">Paste from clipboard <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="url-wrap"><span class="link-symbol" aria-hidden="true">↗</span><textarea id="url-input" rows="2" autocomplete="off" spellcheck="false" placeholder="Paste one or several YouTube links (one per line)…" aria-describedby="form-message"></textarea></div>
+        <div class="form-message" id="form-message" role="alert"></div>
+
+        <div class="config-row">
+          <fieldset class="quality-field">
+            <legend>QUALITY PRESET</legend>
+            <div class="quality-pills" id="quality-pills">
+              <label><input type="radio" name="quality" value="Best"><span>Best</span></label>
+              <label><input type="radio" name="quality" value="1080p"><span>1080p</span></label>
+              <label><input type="radio" name="quality" value="720p" checked><span>720p</span></label>
+              <label><input type="radio" name="quality" value="480p"><span>480p</span></label>
+              <label><input type="radio" name="quality" value="Audio Only"><span>MP3</span></label>
+            </div>
+          </fieldset>
+          <div class="folder-field">
+            <label for="folder-input">DESTINATION FOLDER</label>
+            <div class="folder-row"><input id="folder-input" type="text" spellcheck="false" autocomplete="off"><button class="secondary-button" id="browse-button" type="button">Browse</button></div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <div class="primary-actions">
+            <button class="primary-button" id="download-button" type="submit"><span>Download</span><span aria-hidden="true">↗</span></button>
+            <button class="stop-button" id="stop-button" type="button" disabled>Stop</button>
+          </div>
+          <label class="accel-toggle"><input id="fast-toggle" type="checkbox" checked><span class="toggle-track"><i></i></span><span>8 connections <small>for large files</small></span></label>
+        </div>
+      </form>
+
+      <section class="preview" id="preview" aria-live="polite" aria-label="Link preview" hidden>
+        <div class="preview-thumb"><img id="preview-image" alt="Video thumbnail"><span class="thumb-fallback" id="thumb-fallback" aria-hidden="true">▶</span></div>
+        <div class="preview-copy"><div class="preview-top"><span class="preview-label">LIVE LINK PREVIEW</span><span class="preview-kind" id="preview-kind">VIDEO</span></div><strong id="preview-title">Fetching video information…</strong><span id="preview-meta">This can take a few seconds.</span></div>
+        <span class="preview-state" id="preview-state">FETCHING</span>
+      </section>
+    </main>
+
+    <section class="telemetry" id="telemetry" aria-label="Transfer status">
+      <div class="telemetry-head">
+        <div class="status-block"><div class="status-kicker"><span class="status-orb" id="status-orb"></span> LIVE TRANSFER TELEMETRY</div><h2 id="transfer-status">Ready for a link</h2><p id="transfer-error"></p></div>
+        <canvas id="speed-canvas" aria-label="Recent transfer speed graph"></canvas>
+        <div class="percentage" id="percentage">0<span>%</span></div>
+      </div>
+      <div class="progress-track" aria-label="Download progress"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="metric-row">
+        <div><small>RECEIVED</small><strong id="received-value">—</strong></div>
+        <div><small>TRANSFER SPEED</small><strong id="speed-value">—</strong></div>
+        <div><small>EST. REMAINING</small><strong id="eta-value">—</strong></div>
+      </div>
+      <div class="telemetry-footer"><span id="activity-line">Activity log ready.</span><div><button class="text-action" id="open-folder-button" type="button">Open folder</button><button class="text-action" id="activity-button" type="button" aria-expanded="false" aria-controls="activity-drawer">View activity <span aria-hidden="true">⌄</span></button></div></div>
+    </section>
+
+    <aside class="activity-drawer" id="activity-drawer" aria-label="Activity log" aria-hidden="true">
+      <div class="drawer-heading"><div><small>SESSION DETAILS</small><h2>Activity</h2></div><button id="close-activity" type="button" aria-label="Close activity">×</button></div>
+      <pre id="activity-log">No activity yet.</pre>
+      <button class="text-action" id="copy-activity" type="button">Copy details</button>
+    </aside>
+    <div class="drawer-scrim" id="drawer-scrim"></div>
+
+    <dialog class="profile-dialog" id="profile-dialog">
+      <form method="dialog" id="profile-form">
+        <button class="dialog-close" type="button" id="close-profile" aria-label="Close profile">×</button>
+        <span class="dialog-kicker">PERSONAL SPACE</span>
+        <h2>Make it yours.</h2>
+        <p>Your name and picture appear in this app only.</p>
+        <img id="profile-preview-avatar" src="assets/avatar.png" alt="Your profile picture">
+        <div class="profile-image-actions"><button type="button" class="text-action" id="change-avatar">Change picture</button><button type="button" class="text-action" id="reset-avatar">Use default</button></div>
+        <label for="profile-name-input">DISPLAY NAME</label>
+        <input id="profile-name-input" type="text" maxlength="30" autocomplete="off">
+        <button class="primary-button" type="submit">Save profile <span aria-hidden="true">↗</span></button>
+      </form>
+    </dialog>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+outputs/
+work/
+*.spec
+__pycache__/
+*.pyc
+.venv/
+*.log
+
