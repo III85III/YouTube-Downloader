@@ -30,6 +30,10 @@
     return document.querySelector('input[name="quality"]:checked')?.value || '720p';
   }
 
+  function splitUrls(value) {
+    return value.trim().split(/[\s,]+/).map(item => item.trim()).filter(Boolean);
+  }
+
   function youtubeUrl(value) {
     try {
       const url = new URL(value.trim());
@@ -51,12 +55,12 @@
     clearTimeout(previewTimer);
     showFormError('');
     if (!api) return;
-    const url = urlInput.value.trim();
-    if (!youtubeUrl(url)) {
+    const urls = splitUrls(urlInput.value);
+    if (!urls.length || !youtubeUrl(urls[0])) {
       api.clear_preview();
       return;
     }
-    previewTimer = setTimeout(() => api.request_preview(url, selectedQuality()), 550);
+    previewTimer = setTimeout(() => api.request_preview(urls[0], selectedQuality()), 550);
   }
 
   function renderPreview(preview) {
@@ -261,10 +265,11 @@
   $('download-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (!api) return;
-    if (!youtubeUrl(urlInput.value)) { showFormError('Enter a valid YouTube video or saved live URL.'); urlInput.focus(); return; }
+    const urls = splitUrls(urlInput.value);
+    if (!urls.length || !urls.every(youtubeUrl)) { showFormError('Enter valid YouTube video or saved live URLs (one per line or space-separated).'); urlInput.focus(); return; }
     showFormError('');
     downloadButton.disabled = true;
-    const result = await api.start_download(urlInput.value, folderInput.value, selectedQuality(), fastToggle.checked);
+    const result = await api.start_download(urls.join('\n'), folderInput.value, selectedQuality(), fastToggle.checked);
     if (!result.ok) { showFormError(result.error || 'Could not start download.'); downloadButton.disabled = false; }
     else { urlInput.value = ''; await api.clear_preview(); applyState(await api.get_state()); }
   });

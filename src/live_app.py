@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import urllib.request
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -110,7 +111,9 @@ class AppAPI:
         self.lock = threading.RLock()
         self.engine: LegacyEngine | None = None
         self.engines: list[LegacyEngine] = []
+        self.pending_jobs: deque[tuple[str, Path, str, str, str, str | None]] = deque()
         self.active_jobs = 0
+        self.failed_jobs = 0
         self.cancelled = False
         self.activity: list[str] = []
         self.settings_dir = Path(os.getenv("APPDATA") or Path.home() / ".config") / "YouTube Downloader"
@@ -341,10 +344,23 @@ class AppAPI:
             self.preview_revision += 1
             self.state["preview_revision"] = self.preview_revision
 
+    def _start_next_locked(self) -> None:
+        if not self.pending_jobs:
+            return
+        item, destination, quality, yt_dlp, ffmpeg, aria2c = self.pending_jobs.popleft()
+        engine = LegacyEngine(self)
+        self.engines = [engine]
+        self.engine = engine
+        self.state.update(phase="connecting", status="Connecting to YouTube…", percent=0.0,
+                          received="—", speed="—", eta="—", error="", running=True)
+        threading.Thread(target=Downloader._download,
+                         args=(engine, item, destination, quality, yt_dlp, ffmpeg, aria2c), daemon=True).start()
+        threading.Thread(target=self._consume_events, args=(engine,), daemon=True).start()
+
     def start_download(self, url: str, folder: str, quality: str, fast: bool) -> dict[str, Any]:
-        urls = [item.strip() for item in re.split(r"[\r\n]+", url) if item.strip()]
+        urls = [item.strip() for item in re.split(r"[\s,]+", url) if item.strip()]
         if not urls or any(not valid_youtube_url(item) for item in urls):
-            return {"ok": False, "error": "Enter valid YouTube links, one per line."}
+            return {"ok": False, "error": "Enter valid YouTube links (one per line or space-separated)."}
         if quality not in QUALITIES:
             return {"ok": False, "error": "Choose a valid quality."}
         destination = Path(folder).expanduser()
@@ -358,35 +374,21 @@ class AppAPI:
             return {"ok": False, "error": f"Missing tool: {missing}."}
         aria2c = find_tool("aria2c") if fast else None
         with self.lock:
-            if self.state["running"]:
-                self.cancelled = False
-                self.active_jobs += len(urls)
-                self.settings.update(folder=str(destination), quality=quality, fast=bool(fast))
-                self._write_settings()
-                for item in urls:
-                    engine = LegacyEngine(self)
-                    self.engines.append(engine)
-                    self.engine = engine
-                    threading.Thread(target=Downloader._download,
-                                     args=(engine, item, destination, quality, yt_dlp, ffmpeg, aria2c), daemon=True).start()
-                    threading.Thread(target=self._consume_events, args=(engine,), daemon=True).start()
-                self._log(f"Added {len(urls)} download{'s' if len(urls) != 1 else ''} to active downloads…")
-                return {"ok": True}
-            self.cancelled = False
-            self.activity.clear()
-            self.active_jobs = len(urls)
-            self.engines = []
-            self.state.update(phase="connecting", status="Connecting to YouTube…", percent=0.0,
-                              received="—", speed="—", eta="—", error="", activity="Starting download…", running=True)
             self.settings.update(folder=str(destination), quality=quality, fast=bool(fast))
             self._write_settings()
             for item in urls:
-                engine = LegacyEngine(self)
-                self.engines.append(engine)
-                self.engine = engine
-                threading.Thread(target=Downloader._download,
-                                 args=(engine, item, destination, quality, yt_dlp, ffmpeg, aria2c), daemon=True).start()
-                threading.Thread(target=self._consume_events, args=(engine,), daemon=True).start()
+                self.pending_jobs.append((item, destination, quality, yt_dlp, ffmpeg, aria2c))
+            if self.state["running"]:
+                self.cancelled = False
+                self.active_jobs += len(urls)
+                self._log(f"Added {len(urls)} download{'s' if len(urls) != 1 else ''} to queue…")
+                return {"ok": True}
+            self.cancelled = False
+            self.failed_jobs = 0
+            self.activity.clear()
+            self.active_jobs = len(urls)
+            self.state.update(activity="Starting download…")
+            self._start_next_locked()
         self._log(f"Starting {len(urls)} download{'s' if len(urls) != 1 else ''}…")
         if fast and not aria2c:
             self._log("aria2c is unavailable; using the standard connection.")
@@ -415,18 +417,34 @@ class AppAPI:
                 code, lines = payload
                 with self.lock:
                     stopped = self.cancelled
-                with self.lock:
-                    self.active_jobs = max(0, self.active_jobs - 1)
+                    if stopped:
+                        self.pending_jobs.clear()
+                        self.active_jobs = 0
+                    else:
+                        self.active_jobs = max(0, self.active_jobs - 1)
+                        if code != 0:
+                            self.failed_jobs += 1
                     remaining = self.active_jobs
-                if code == 0 and remaining:
-                    self._log(f"One download complete · {remaining} remaining")
-                elif code == 0:
-                    self._set(phase="complete", status="Download complete", percent=100.0, eta="Done", running=False)
-                    self._log("Download complete. Open the folder to view the file.")
-                elif stopped and remaining == 0:
+                    failed = self.failed_jobs
+                    has_next = bool(self.pending_jobs) and not stopped
+                if stopped:
                     self._set(phase="stopped", status="Download stopped", running=False,
                               error="Download the same link again to resume where possible.")
-                elif remaining == 0:
+                elif has_next:
+                    if code == 0:
+                        self._log(f"One download complete · {remaining} remaining")
+                    else:
+                        error = next((line for line in reversed(lines) if "ERROR:" in line), lines[-1] if lines else "Unknown error")
+                        self._log(f"Download failed ({error[:160]}) · {remaining} remaining")
+                    with self.lock:
+                        self._start_next_locked()
+                elif code == 0 and failed == 0:
+                    self._set(phase="complete", status="Download complete", percent=100.0, eta="Done", running=False)
+                    self._log("Download complete. Open the folder to view the file.")
+                elif code == 0:
+                    self._set(phase="complete", status=f"Completed with {failed} error(s)", percent=100.0, eta="Done", running=False)
+                    self._log(f"Finished queue with {failed} failed download(s).")
+                else:
                     error = next((line for line in reversed(lines) if "ERROR:" in line), lines[-1] if lines else "Unknown error")
                     self._set(phase="error", status="Download failed", running=False, error=error[:280])
                     self._log(error)
@@ -437,6 +455,7 @@ class AppAPI:
             if not self.state["running"]:
                 return {"ok": False}
             self.cancelled = True
+            self.pending_jobs.clear()
             engines = list(self.engines or ([self.engine] if self.engine else []))
             self.state.update(phase="stopping", status="Stopping download…")
         for engine in engines:

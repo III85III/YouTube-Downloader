@@ -213,6 +213,9 @@ class Downloader(tk.Tk):
         env = os.environ.copy()
         if aria2c:
             env["PATH"] = str(Path(aria2c).parent) + os.pathsep + env.get("PATH", "")
+            for key in ("ALL_PROXY", "all_proxy"):
+                if env.get(key, "").lower().startswith("socks"):
+                    env.pop(key, None)
         recent: list[str] = []
         try:
             self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
